@@ -40,6 +40,21 @@ ENV_SCHOOL_CODE = "CRT"
 ENV_FROM_NUMBER = "+910000000099"
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _restore_worksheet_id_sequence():
+    """Tests insert worksheets with explicit ids in a reserved 52-million range, and
+    insert_worksheet moves the id sequence up to match. Sequence changes survive rollbacks and
+    row deletes, so without this the dev database's next auto-assigned worksheet id would be
+    52 million and something. Put the sequence back at the highest id that really exists."""
+    yield
+    with Session(engine) as session:
+        session.connection().exec_driver_sql(
+            "SELECT setval(pg_get_serial_sequence('worksheets', 'worksheet_id'), "
+            "(SELECT MAX(worksheet_id) FROM worksheets))"
+        )
+        session.commit()
+
+
 @pytest.fixture(autouse=True)
 def _cleanup_test_scans():
     yield
