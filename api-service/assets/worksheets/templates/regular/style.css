@@ -1,6 +1,22 @@
 /* Fonts are named explicitly (the old sheets got these same faces only through fontconfig
    defaults/fallback, so their look depended on the host). Devanagari numerals come from
-   Noto Sans Devanagari, bundled in assets/worksheets/fonts/ and installed in the docker image. */
+   Noto Sans Devanagari, bundled in assets/worksheets/fonts/ (see "Worksheet Devanagari" below;
+   the system-installed copy is only a fallback). */
+/* Marathi (Devanagari) numerals always print in bold: this family maps both normal and bold
+   weight to the bundled Bold file. Latin text never uses it (DejaVu comes first in every
+   font-family list), so English sheets and the A/B/C/D labels are unaffected. To go back to
+   regular-weight Marathi, point the first rule at NotoSansDevanagari-Regular.ttf. */
+@font-face {
+  font-family: "Worksheet Devanagari";
+  font-weight: normal;
+  src: url("../../fonts/NotoSansDevanagari-Bold.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Worksheet Devanagari";
+  font-weight: bold;
+  src: url("../../fonts/NotoSansDevanagari-Bold.ttf") format("truetype");
+}
+
 @page {
   size: A4;
   margin: 2mm;
@@ -8,7 +24,7 @@
 }
 
 body {
-  font-family: "DejaVu Serif", "Noto Sans Devanagari", serif;
+  font-family: "DejaVu Serif", "Worksheet Devanagari", "Noto Sans Devanagari", serif;
   font-size: 14px;
   line-height: 1.0;
 }
@@ -41,7 +57,7 @@ header {
 
 header p {
   display: inline-block;
-  font-family: "DejaVu Sans Mono", "Noto Sans Devanagari", monospace;
+  font-family: "DejaVu Sans Mono", "Worksheet Devanagari", "Noto Sans Devanagari", monospace;
   font-size: 17px;
   margin: 2mm auto 0 auto;
   font-weight: bold;
@@ -56,7 +72,7 @@ h1 {
 }
 
 h2 {
-  font-family: "DejaVu Sans Mono", "Noto Sans Devanagari", monospace;
+  font-family: "DejaVu Sans Mono", "Worksheet Devanagari", "Noto Sans Devanagari", monospace;
   font-size: 20px;
   text-align: center;
   border: 1px solid rgb(74, 68, 68);

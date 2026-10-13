@@ -169,3 +169,27 @@ Notes:
 Still to do:
 1. Build the api-service image and generate a Marathi PDF inside it. Then rasterize it and compare against a local render: the parity helpers in `tests/test_generation_render.py` work on any two PDFs.
 2. The two "port faithfully, flag separately" content questions above still need a decision.
+
+## Changes after the port (generator version 2, 2026-10-13)
+
+- **No repeated question on a sheet.** Questions were drawn independently, and the easy skills
+  have small pools (`1A` has 44 possible questions, `1AC`/`T10` 45, `2M1` 48, `T5` 50, `1S` 54), so
+  repeats were common: 77% of level A homework sheets, 26% of level B, 93% of practice M1 and 90%
+  of D1 had at least one. The pre-v2 generator did the same, and worksheets already in the database
+  show the same rates (79% of level A, 26% of level B). `composition._draw_unseen_question` now
+  redraws until the question text is new to the sheet. Every pool is larger than a 20-question
+  sheet, so a repeat-free sheet always exists; the redraw limit (200) only guards against an
+  endless loop. After the change: 0 repeats in 27,000 generated sheets.
+  - This changes what a seed produces, so `GENERATOR_VERSION` is now 2. Version 1 sheets can't be
+    regenerated from their seed with the current code. Reprints don't use the seed: they render
+    from the stored questions, so they are unaffected.
+  - "Repeat" means identical text. `3 + 5` and `5 + 3` still count as different questions.
+- **Marathi numerals print in bold.** Both templates' `style.css` define a `"Worksheet Devanagari"`
+  font family that maps normal and bold weight to the bundled `NotoSansDevanagari-Bold.ttf`.
+  Latin text never falls through to it, so English sheets are pixel-identical to before and the
+  A/B/C/D labels keep their weight. It loads the font from `assets/worksheets/fonts/`, so Marathi
+  no longer depends on a system-installed Noto font. To revert, point the `font-weight: normal`
+  rule at `NotoSansDevanagari-Regular.ttf`.
+- The scan fixtures in `vision-service/tests/fixtures/generated/` were regenerated for both
+  changes.
+

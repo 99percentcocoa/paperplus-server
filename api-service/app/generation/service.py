@@ -30,7 +30,9 @@ from shared.worksheet_templates import QUESTIONS_PER_PAGE
 logger = logging.getLogger(__name__)
 
 # Bump when a change would make the same seed produce a different worksheet.
-GENERATOR_VERSION = 1
+#   1: port of the pre-v2 generator (identical output for the same seed).
+#   2: no repeated question within a worksheet (composition._draw_unseen_question).
+GENERATOR_VERSION = 2
 WORKSHEET_TYPES = ("homework", "practice", "omr")
 DEFAULT_OMR_QUESTION_COUNT = 2 * QUESTIONS_PER_PAGE["basic_omr"]
 

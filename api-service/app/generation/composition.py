@@ -64,6 +64,7 @@ PRACTICE_THEME_SKILLS: dict[str, dict[int, list[str]]] = {
         5: ["2D1R", "3D1R", "3D1Z", "4D1R"],
     },
 }
+MAX_REDRAWS_PER_QUESTION = 200
 PRACTICE_RECYCLED_SHARE = 0.30  # share of a practice sheet drawn from the previous level's skills
 
 
@@ -192,6 +193,22 @@ def homework_distribution(level: str, rng: random.Random) -> dict[str, int]:
     return skill_distribution
 
 
+def _draw_unseen_question(skill_code: str, seen_texts: set[str], rng: random.Random):
+    """One (question_text, answer) for the skill that isn't on this worksheet yet.
+
+    Generators draw independently, and easy skills have small pools (1A has 44 possible
+    questions), so without this most low-level sheets repeated a question. Redraws until the text
+    is new to the sheet. Every skill's pool is larger than a whole worksheet, so the redraw limit
+    is only a guard against an endless loop; if it is ever hit, the repeat is kept.
+    """
+    for _ in range(MAX_REDRAWS_PER_QUESTION):
+        question_text, correct_ans = gen_questions(skill_code, 1, rng)[0]
+        if question_text not in seen_texts:
+            break
+    seen_texts.add(question_text)
+    return question_text, correct_ans
+
+
 def build_questions(skill_distribution: dict[str, int], language: str, rng: random.Random) -> list[dict]:
     """Generate the questions for a skill distribution, in the worksheet-JSON question shape."""
     if language not in SUPPORTED_LANGUAGES:
@@ -201,8 +218,10 @@ def build_questions(skill_distribution: dict[str, int], language: str, rng: rand
         raise ValueError(f"Skill distribution must sum to {QUESTIONS_PER_WORKSHEET}, got {total}")
 
     questions = []
+    seen_texts: set[str] = set()
     for skill_code, num_questions in skill_distribution.items():
-        for question_text, correct_ans in gen_questions(skill_code, num_questions, rng):
+        for _ in range(num_questions):
+            question_text, correct_ans = _draw_unseen_question(skill_code, seen_texts, rng)
             if isinstance(correct_ans, tuple):
                 quotient, remainder = correct_ans
                 correct_ans = f"{quotient}R{remainder}"

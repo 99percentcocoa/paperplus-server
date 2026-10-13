@@ -55,6 +55,8 @@ def test_generated_sheets_are_well_formed_and_answer_keys_are_right(worksheet_ty
         assert sheet["worksheet_category"] == worksheet_type
         questions = sheet["questions"]
         assert [q["index"] for q in questions] == list(range(1, QUESTIONS_PER_WORKSHEET + 1))
+        texts = [q["question_text"] for q in questions]
+        assert len(set(texts)) == len(texts), f"repeated question on a sheet: {sorted(texts)}"
         for q in questions:
             assert len(q["options"]) == 4 and len(set(q["options"])) == 4, q
             assert q["correct_option"] in "ABCD"
@@ -116,3 +118,17 @@ def test_blank_omr_sheet_shape():
     assert sheet["template_name"] == "basic_omr" and sheet["worksheet_category"] == "omr"
     assert [q["index"] for q in sheet["questions"]] == list(range(1, 79))
     assert all(q["options"] == ["", "", "", ""] and q["correct_option"] == "" for q in sheet["questions"])
+
+
+def test_a_pool_too_small_for_the_sheet_still_terminates(monkeypatch):
+    """The redraw is bounded: a skill that can only produce 3 distinct questions fills its
+    remaining slots with repeats instead of looping forever."""
+    import app.generation.questions as questions
+    from app.generation.composition import build_questions
+
+    tiny_pool = lambda rng: (f"{rng.randint(1, 3)} + 1", 0)  # noqa: E731 -- answer unused here
+    monkeypatch.setitem(questions.GENERATORS, "1A", lambda rng: (lambda q: (q, int(q[0]) + 1))(tiny_pool(rng)[0]))
+    sheet = build_questions({"1A": 20}, "en", random.Random(0))
+    texts = [q["question_text"] for q in sheet]
+    assert len(texts) == 20 and set(texts) == {"1 + 1", "2 + 1", "3 + 1"}
+    assert texts[:3].count(texts[0]) == 1 and len(set(texts[:3])) == 3  # distinct ones come first

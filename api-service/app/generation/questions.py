@@ -3,8 +3,9 @@ services/question_generator_service.py.
 
 The generator bodies are a mechanical copy of the old ones; the only change is that every random
 draw goes through an injected `random.Random` instead of the global `random` module, so a seed
-reproduces a worksheet exactly. Draw order is unchanged: with the same seed, these produce the
-same questions as the old code (checked by tests/test_generation_parity.py).
+reproduces a worksheet exactly. Each generator makes the same draws in the same order as the old
+one. (Whole worksheets matched the old generator seed for seed until generator version 2, which
+stopped repeating a question within a sheet; see composition._draw_unseen_question.)
 
 Each generator returns (question_text, answer). The answer is an int, or a (quotient, remainder)
 tuple for division-with-remainder skills.
