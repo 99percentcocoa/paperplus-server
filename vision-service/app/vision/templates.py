@@ -2,7 +2,7 @@
 Kept code-based/low-priority-extensibility per the redevelopment plan; not DB-driven.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Optional
 
 from app.vision.geometry import ROI as ROIBox
@@ -59,6 +59,17 @@ TEMPLATE_LAYOUTS: dict[str, TemplateLayout] = {
         },
     ),
 }
+
+
+# Personalized variants: printed for one specific student (name on the sheet, worksheet_id linked
+# to that student in the DB), so there are no handwritten fields to read. Bubble and row-tag
+# geometry is deliberately identical to the base template -- only the bottom boxes are gone.
+TEMPLATE_LAYOUTS["regular_personalized"] = replace(
+    TEMPLATE_LAYOUTS["regular"], name="regular_personalized", roll_number_roi=None, handwritten_fields={}
+)
+TEMPLATE_LAYOUTS["basic_omr_personalized"] = replace(
+    TEMPLATE_LAYOUTS["basic_omr"], name="basic_omr_personalized", roll_number_roi=None, handwritten_fields={}
+)
 
 
 def get_template_layout(template_name: str | None = None) -> TemplateLayout:

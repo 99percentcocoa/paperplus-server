@@ -180,3 +180,30 @@ def test_process_scan_uses_admin_entered_roll_number_and_paper_code_without_ocr(
 
     assert result.roll_number == "0042"
     assert result.question_paper_code == "D"
+
+
+class ExplodingOCRProvider:
+    def recognize(self, image_array) -> str:
+        raise AssertionError("a personalized template has no handwritten fields; OCR must not run")
+
+
+@pytest.mark.parametrize("template", ["regular_personalized", "basic_omr_personalized"])
+def test_process_scan_personalized_template_never_runs_ocr(monkeypatch, cropped_image, template):
+    centers = [(100.0, 100.0 + 120 * i) for i in range(10)]
+    _patch_detection(monkeypatch, cropped_image, worksheet_id_to_rows(3491), centers)
+
+    result = pipeline_module.process_scan(
+        cropped_image, target_width=1240, target_height=1754, bubble_classifier=FakeBubbleClassifier(),
+        ocr_provider=ExplodingOCRProvider(), template_hint=template,
+    )
+
+    assert result.template_name == template
+    assert result.worksheet_id == 3491
+    assert result.roll_number is None and result.question_paper_code == ""
+    assert result.question_marks
+
+
+def test_identify_scan_reads_only_the_row_tags(monkeypatch, cropped_image):
+    _patch_detection(monkeypatch, cropped_image, worksheet_id_to_rows(3491), [(100.0, 100.0)])
+    result = pipeline_module.identify_scan(cropped_image, target_width=1240, target_height=1754)
+    assert (result.worksheet_id, result.page_no, result.template_name) == (3491, 1, "regular")

@@ -59,6 +59,54 @@ docker compose run --rm -v "$PWD/print:/print" api-service \
   python scripts/generate_worksheets.py --type homework --level A --language mr --count 50 --merge --out-dir /print
 ```
 
+## Generate personalized worksheets (one per student, name printed)
+
+A personalized sheet is printed for one student: their name and school are on it, and there is no
+handwritten roll number (or question-paper code). The sheet's ID is linked to the student in the
+database, so a scan finds its student from the ID printed in the row tags. The students must
+already exist (see "Add schools and students").
+
+```bash
+# Homework for every active student of a school, one print file per school. Each sheet is at the
+# student's own current level (no --level), so the school's students can get different levels
+python scripts/generate_worksheets.py --personalize --batch-name "Grade3-wk12" \
+    --type homework --school-code PSV --merge
+
+# OMR for chosen students; the answer key is stored on each sheet (there is no printed code)
+python scripts/generate_worksheets.py --personalize --batch-name "Navodaya-mock1" --project navodaya \
+    --type omr --student-ids NAV-1,NAV-2,NAV-3 --answer-key A,B,C,D,...   # one letter per question
+```
+
+- `--batch-name` names the run. Re-running a batch with the same name only adds sheets for
+  students who don't have one yet (a late joiner just gets their own sheet). If every student
+  already has a sheet, nothing is generated.
+- **Homework** sheets are composed separately for each student, so no two sheets share the same
+  questions, at the student's `current_level` (A-G). Students with no level are refused (listed
+  in the error, nothing written): set their level first. **OMR** sheets are identical for every
+  student in the batch. Practice sheets can't be personalized (their theme + number level isn't
+  derived from a student's level): use the standard roll-number sheet.
+- Sheets are ordered by school, then name, so one class comes out together. `--merge` writes one
+  print file per school. PDFs go to `<out-dir>/<batch-name>/`.
+- A long name or school is cut with an ellipsis ("…") instead of reflowing the page. The
+  *Class* line is left blank for the student, because the database has no class for them. A
+  student with no school prints a blank school.
+- For OMR, the sheet is always printed with `--questions` questions (default 78, two pages). The
+  answer key may be **shorter**: the assessment then ends at the key's last question. Marks on the
+  remaining bubbles are disregarded when a scan is graded (not graded, counted or stored), and
+  the worksheet's `max_score` is the key's length. A key longer than `--questions` is refused.
+  Re-running a batch without `--answer-key` reuses the batch's size and key; a different key is
+  refused as a different batch.
+- For OMR, give `--answer-key` now, or set it later for the whole batch with
+  `python scripts/set_batch_answer_key.py --batch-id N --answer-key A,B,C,...`. Without a key a
+  scan can't be graded and goes to the dashboard's failed scans as "no answer key".
+- If a student loses their sheet, reprint it with the **same worksheet ID**:
+  `python scripts/render_worksheet_pdf.py --batch-id 7 --student-id NAV-2`
+  (or `--batch-id 7` for the whole batch). It prints the student's *current* name and school.
+- A scan sent with a roll number typed in by an admin uses that roll number, not the sheet's
+  student. Everything else about scanning, grading and the dashboard is unchanged.
+- Run vision-service **before** api-service when deploying this: api-service now asks it to
+  identify the worksheet (`/identify`) before processing every scan.
+
 ## Add a new OMR worksheet
 
 ```bash
@@ -128,6 +176,7 @@ sheets made before v2, as long as they were inserted or migrated:
 python scripts/render_worksheet_pdf.py --id 4920
 python scripts/render_worksheet_pdf.py --start-id 4920 --count 900 --merge
 python scripts/render_worksheet_pdf.py --id 4920 --export-json    # also write the JSON
+python scripts/render_worksheet_pdf.py --batch-id 7 --student-id NAV-2   # a personalized sheet
 ```
 
 Worksheets aren't tied to a project. The same OMR worksheet ID can be used by PaperPlus and

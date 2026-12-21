@@ -22,8 +22,9 @@ from app.models.core import utcnow
 from app.models.submission import ScanReviewStatus
 from app.services.communication import CapturingCommunicationClient
 from app.services.submission_service import handle_incoming_image
+from app.services.scan_vision import process_with_template, worksheet_student_id
 from app.services.vision_client import VisionClient
-from shared.contracts import ProcessingResult
+from shared.contracts import IdentifyResult, ProcessingResult
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,12 @@ class _ReplayVisionClient:
     def __init__(self, result: ProcessingResult):
         self._result = result
 
+    def identify(self, image_path, correlation_id, skip_corner_tags=False):
+        return IdentifyResult(
+            worksheet_id=self._result.worksheet_id, page_no=self._result.page_no,
+            first_question_index=self._result.first_question_index, template_name=self._result.template_name,
+        )
+
     def process(self, image_path, correlation_id, template_hint=None, skip_corner_tags=False,
                 roll_number=None, question_paper_code=None):
         return self._result
@@ -89,22 +96,24 @@ def reprocess_review(session: Session, vision_client: VisionClient, review: Scan
 
     correlation_id = str(uuid.uuid4())
     try:
-        result = vision_client.process(scan.upload_path, correlation_id)
+        result = process_with_template(session, vision_client, scan.upload_path, correlation_id)
     except VisionClientError as exc:
         return ReprocessOutcome(review.review_id, "still_failing", str(exc))
 
     # Grading a page rewrites that student's submission for the worksheet, so refuse if one exists
     # already (a later rescan that worked, or an earlier page of the same sheet): an admin decides.
-    if result.roll_number and result.worksheet_id:
+    # A personalized sheet carries no roll number: its student comes from the worksheet link.
+    student_id = worksheet_student_id(session, result.worksheet_id) or result.roll_number
+    if student_id and result.worksheet_id:
         existing = session.exec(
             select(Submission.submission_id).where(
-                Submission.student_id == result.roll_number, Submission.worksheet_id == result.worksheet_id,
+                Submission.student_id == student_id, Submission.worksheet_id == result.worksheet_id,
             )
         ).first()
-        if existing is not None and session.get(Student, result.roll_number) is not None:
+        if existing is not None and session.get(Student, student_id) is not None:
             return ReprocessOutcome(
                 review.review_id, "skipped",
-                f"student {result.roll_number} already has submission {existing} for worksheet "
+                f"student {student_id} already has submission {existing} for worksheet "
                 f"{result.worksheet_id}; resolve from the dashboard instead",
             )
 

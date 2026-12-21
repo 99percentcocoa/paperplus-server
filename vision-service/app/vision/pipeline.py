@@ -41,6 +41,45 @@ class ScanResult:
     dewarped_image_array: object = None
 
 
+@dataclass
+class IdentifyResult:
+    worksheet_id: int | None
+    page_no: int | None
+    first_question_index: int | None
+    template_name: str
+
+
+def _straighten(image_array, *, target_width: int, target_height: int, skip_corner_tags: bool):
+    if skip_corner_tags:
+        # A person has looked at the photo and vouched for it, so don't demand four readable corner
+        # tags: treat the photo as an already-straight page and scale it to the canonical size.
+        return cv2.resize(image_array, (target_width, target_height))
+    corner_detections = detect_apriltags(image_array, "36h11")
+    return crop_image(image_array, corner_detections, target_width, target_height)
+
+
+def identify_scan(
+    image_array, *, target_width: int, target_height: int, skip_corner_tags: bool = False
+) -> IdentifyResult:
+    """Cheap first pass: dewarp and read the row tags only (no OCR, no bubble inference).
+
+    Lets api-service look the worksheet up in its DB and decide which template the sheet uses
+    before the expensive /process call -- vision-service itself can only guess the template from
+    the row-tag format, and several templates can share a row count.
+    """
+    cropped = _straighten(
+        image_array, target_width=target_width, target_height=target_height, skip_corner_tags=skip_corner_tags
+    )
+    row_detections = detect_apriltags(cropped, "25h9")
+    row_metadata = decode_row_tag_metadata(row_detections.tag_ids)
+    return IdentifyResult(
+        worksheet_id=row_metadata.get("worksheet_id"),
+        page_no=row_metadata.get("page_no"),
+        first_question_index=row_metadata.get("first_question_index"),
+        template_name=infer_template_name_from_row_metadata(row_metadata),
+    )
+
+
 def _extract_roi(image_array, roi):
     x1, y1, x2, y2 = max(0, roi.x1), max(0, roi.y1), roi.x2, roi.y2
     return image_array[y1:y2, x1:x2]
@@ -58,13 +97,9 @@ def process_scan(
     roll_number_override: str | None = None,
     question_paper_code_override: str | None = None,
 ) -> ScanResult:
-    if skip_corner_tags:
-        # A person has looked at the photo and vouched for it, so don't demand four readable corner
-        # tags: treat the photo as an already-straight page and scale it to the canonical size.
-        cropped = cv2.resize(image_array, (target_width, target_height))
-    else:
-        corner_detections = detect_apriltags(image_array, "36h11")
-        cropped = crop_image(image_array, corner_detections, target_width, target_height)
+    cropped = _straighten(
+        image_array, target_width=target_width, target_height=target_height, skip_corner_tags=skip_corner_tags
+    )
     blurred = apply_median_blur(cropped)
 
     row_detections = detect_apriltags(cropped, "25h9")
@@ -73,7 +108,11 @@ def process_scan(
     template_name = infer_template_name_from_row_metadata(row_metadata, template_hint)
 
     try:
-        if roll_number_override:
+        if get_handwritten_field_roi(template_name, "roll_number") is None and not roll_number_override:
+            # A personalized template: the student is known from the worksheet id, so there is no
+            # roll number box to read. Not an error, and nothing to OCR.
+            roll_number, roll_number_confidence = None, None
+        elif roll_number_override:
             roll_number, roll_number_confidence = roll_number_override, None
         else:
             roll_number, roll_number_confidence = _read_roll_number(cropped, template_name, ocr_provider)

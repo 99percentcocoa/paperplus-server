@@ -12,7 +12,7 @@ from app.core.config import settings
 from app.domain.errors import VisionClientError
 from app.services import vision_client
 from app.services.vision_client import HTTPVisionClient
-from shared.contracts import ProcessingResult, QuestionMark
+from shared.contracts import IdentifyResult, ProcessingResult, QuestionMark
 
 
 def _jpeg_bytes(color: str = "white") -> bytes:
@@ -141,3 +141,24 @@ def test_rejection_reason_is_capped_so_an_echoed_photo_cannot_flood_the_error(mo
     with pytest.raises(VisionClientError) as excinfo:
         client.process(str(upload), "corr-vc-8")
     assert len(str(excinfo.value)) < 400
+
+
+def test_identify_sends_the_photo_as_base64_to_the_identify_endpoint(monkeypatch, storage, upload):
+    sent: list = []
+    payload = {"worksheet_id": 77, "page_no": 2, "first_question_index": 40, "template_name": "basic_omr"}
+    client = _client_with_response(monkeypatch, payload, sent)
+
+    result = client.identify(str(upload), "corr-id-1", skip_corner_tags=True)
+
+    assert result == IdentifyResult(**payload)
+    assert sent[0]["url"] == "http://vision:8100/identify"
+    assert sent[0]["headers"] == {"x-service-secret": "s3cret"}
+    assert set(sent[0]["json"]) == {"correlation_id", "image_b64", "skip_corner_tags"}
+    assert base64.b64decode(sent[0]["json"]["image_b64"]) == upload.read_bytes()
+    assert sent[0]["json"]["skip_corner_tags"] is True
+
+
+def test_identify_failure_is_a_vision_client_error(monkeypatch, storage, upload):
+    client = _client_with_response(monkeypatch, {"detail": "no corner tags"}, status=422)
+    with pytest.raises(VisionClientError, match="no corner tags"):
+        client.identify(str(upload), "corr-id-2")

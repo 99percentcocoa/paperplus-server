@@ -12,7 +12,7 @@ import pytest
 from PIL import Image, ImageChops
 
 from app.generation.composition import compose_omr_worksheet, compose_worksheet
-from app.generation.render import PageSpec, render_page_html, render_worksheet_pdfs
+from app.generation.render import PageSpec, SheetOwner, render_page_html, render_worksheet_pdfs
 from shared.row_tags import decode_row_tag_metadata
 
 def _row_tag_ids(html: str) -> list[int]:
@@ -60,3 +60,44 @@ def _differing_pixel_share(a: Image.Image, b: Image.Image, threshold: int = 32) 
     worst = ImageChops.lighter(ImageChops.lighter(red, green), blue)
     over = worst.point(lambda v: 255 if v > threshold else 0).histogram()[255]
     return over / (a.width * a.height)
+
+
+OWNER = SheetOwner(name="Asha <Patil> & Co", school="ZP School")
+
+
+@pytest.mark.parametrize("template,worksheet_json", [
+    ("regular_personalized", lambda: compose_worksheet("practice", "A1", "en", random.Random(3))),
+    ("basic_omr_personalized", lambda: compose_omr_worksheet(39)),
+])
+def test_personalized_sheet_prints_the_owner_and_no_handwritten_boxes(template, worksheet_json):
+    html = render_page_html(77, worksheet_json(), template, PageSpec(1, 1, 20 if template.startswith("regular") else 39), OWNER)
+
+    assert "Asha &lt;Patil&gt; &amp; Co" in html and "ZP School" in html  # escaped, not injected as markup
+    assert "{{" not in html
+    assert "roll-no-box" not in html and "question-paper-id-box" not in html
+
+
+@pytest.mark.parametrize("template,page,sheet", [
+    ("regular", PageSpec(1, 1, 20), lambda: compose_worksheet("practice", "A1", "en", random.Random(3))),
+    ("basic_omr", PageSpec(1, 1, 39), lambda: compose_omr_worksheet(39)),
+])
+def test_personalized_sheet_has_the_same_row_tags_as_its_base_template(template, page, sheet):
+    """Same geometry is what lets vision-service reuse the base template's bubble ROIs."""
+    base = render_page_html(77, sheet(), template, page)
+    personalized = render_page_html(77, sheet(), f"{template}_personalized", page, OWNER)
+    assert _row_tag_ids(personalized) == _row_tag_ids(base)
+    assert "roll-no-box" in base  # the plain templates are untouched
+
+
+def test_personalized_template_requires_an_owner():
+    with pytest.raises(ValueError, match="sheet owner"):
+        render_page_html(77, compose_omr_worksheet(39), "basic_omr_personalized", PageSpec(1, 1, 39))
+
+
+def test_very_long_names_stay_on_a_single_page():
+    owner = SheetOwner(name="N" * 300, school="S" * 300)
+    (pdf,) = render_worksheet_pdfs(
+        77, compose_worksheet("practice", "A1", "en", random.Random(3)), "regular_personalized", [PageSpec(1, 1, 20)], owner
+    )
+    assert len(pdfium.PdfDocument(pdf)) == 1
+

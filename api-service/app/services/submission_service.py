@@ -32,8 +32,10 @@ from app.models.core import utcnow
 from app.models.submission import ProcessingState, ScanOutcome, ScanReviewStatus
 from app.routes.files import checked_image_url
 from app.services.communication import CommunicationClient
+from app.services.scan_vision import process_with_template, worksheet_student_id
 from app.services.sheets_logging import log_to_sheet_async
 from app.services.vision_client import VisionClient
+from shared.contracts import ProcessingResult
 from shared.logging_config import correlation_id_var
 
 logger = logging.getLogger(__name__)
@@ -87,8 +89,9 @@ def handle_incoming_image(
     correlation_id_var.set(correlation_id)
 
     try:
-        result = vision_client.process(
-            image_path, correlation_id, roll_number=roll_number, question_paper_code=question_paper_code,
+        result = process_with_template(
+            session, vision_client, image_path, correlation_id,
+            roll_number=roll_number, question_paper_code=question_paper_code,
         )
     except VisionClientError as exc:
         logger.exception("vision-service call failed")
@@ -109,7 +112,12 @@ def handle_incoming_image(
     scan = _record_scan(session, correlation_id, from_number, image_path, result, project_code=project_code)
 
     try:
-        student = _validate_student(session, result.roll_number, project_code)
+        student = _resolve_student(session, result, roll_number, project_code)
+        if result.roll_number is None:
+            # Identified through the worksheet (a personalized sheet has no handwritten roll
+            # number); everything downstream -- submission, logging, review matching -- keys on it.
+            result = result.model_copy(update={"roll_number": student.student_id})
+            scan.roll_number = student.student_id
         _assign_project(session, scan, student.project_code)
         worksheet = _validate_worksheet(session, result.worksheet_id)
         answer_key = _validate_answer_key(session, worksheet.worksheet_id, result.question_paper_code)
@@ -149,6 +157,10 @@ def handle_incoming_image(
 
     scanned_answers, page_score = grade_marks(result.question_marks, answer_key)
     page_range = resolve_page_range(session, worksheet.worksheet_id, result.page_no)
+    if page_range is not None:
+        # A short answer key ends the assessment before the printed page does; don't pad the
+        # submission with blank answers for the unused bubbles.
+        page_range = (page_range[0], min(page_range[1], max(answer_key)))
 
     submission, answers_payload, score = persist_graded_scan(
         session,
@@ -414,6 +426,16 @@ def _validate_student(session: Session, roll_number: str | None, project_code: s
             f"Student '{roll_number}' belongs to project '{student.project_code}', not '{project_code}'."
         )
     return student
+
+
+def _resolve_student(
+    session: Session, result: ProcessingResult, roll_number_override: str | None, project_code: str | None
+) -> Student:
+    """The student a scan belongs to. A personalized worksheet is linked to its student in the DB,
+    so a scan of one needs no handwritten roll number -- unless an admin explicitly supplied one,
+    in which case that human decision wins. Every other sheet identifies its student by roll number."""
+    linked = None if roll_number_override else worksheet_student_id(session, result.worksheet_id)
+    return _validate_student(session, linked or result.roll_number, project_code)
 
 
 def _validate_worksheet(session: Session, worksheet_id: int | None) -> Worksheet:

@@ -10,6 +10,7 @@ from app.domain.worksheet_import import (
     next_student_id,
     parse_generated_filename,
     seed_skills,
+    set_worksheet_answer_key,
     upsert_school,
     upsert_student,
     worksheet_exists,
@@ -318,3 +319,27 @@ def test_upsert_school_and_student_and_next_id(session: Session):
         session.exec(delete(Student).where(Student.student_school_code == "WITEST"))
         session.exec(delete(School).where(School.school_code == "WITEST"))
         session.commit()
+
+
+def test_set_worksheet_answer_key_replaces_the_correct_option_per_question(session: Session):
+    from app.generation.composition import compose_omr_worksheet
+
+    worksheet_id = insert_worksheet(session, compose_omr_worksheet(4), worksheet_id=None, worksheet_category="omr")["worksheet_id"]
+    try:
+        assert set_worksheet_answer_key(session, worksheet_id, ["a", "B", "C", "D"]) == 4
+        session.commit()
+        from app.domain.grading import resolve_answer_key
+
+        assert resolve_answer_key(session, worksheet_id) == {1: "A", 2: "B", 3: "C", 4: "D"}
+
+        set_worksheet_answer_key(session, worksheet_id, ["D", "D", "D", "D"])  # replaces, never accumulates
+        session.commit()
+        assert set(resolve_answer_key(session, worksheet_id).values()) == {"D"}
+
+        with pytest.raises(ValueError, match="4 question"):
+            set_worksheet_answer_key(session, worksheet_id, ["A"])
+        with pytest.raises(ValueError, match="A-D"):
+            set_worksheet_answer_key(session, worksheet_id, ["A", "B", "C", "E"])
+    finally:
+        session.rollback()
+        _cleanup_worksheet(session, worksheet_id)

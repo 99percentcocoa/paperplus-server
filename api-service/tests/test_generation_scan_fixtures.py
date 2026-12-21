@@ -18,7 +18,7 @@ import pytest
 from PIL import Image
 
 from app.generation.composition import compose_omr_worksheet, compose_worksheet
-from app.generation.render import PageSpec, render_worksheet_pdfs
+from app.generation.render import PageSpec, SheetOwner, render_worksheet_pdfs
 from tests.test_generation_render import _differing_pixel_share
 
 FIXTURES_DIR = Path(__file__).resolve().parents[2] / "vision-service" / "tests" / "fixtures" / "generated"
@@ -35,7 +35,8 @@ def render_fixture(entry: dict) -> Image.Image:
     else:
         sheet = compose_worksheet(entry["worksheet_type"], entry["level"], entry["language"], random.Random(entry["seed"]))
     page = PageSpec(entry["page_no"], entry["first_question_index"], entry["question_count"])
-    (pdf,) = render_worksheet_pdfs(entry["worksheet_id"], sheet, entry["template_name"], [page])
+    owner = SheetOwner(**entry["owner"]) if "owner" in entry else None
+    (pdf,) = render_worksheet_pdfs(entry["worksheet_id"], sheet, entry["template_name"], [page], owner)
     return pdfium.PdfDocument(pdf)[0].render(scale=SCAN_DPI / 72).to_pil().convert("RGB")
 
 

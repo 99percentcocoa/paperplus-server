@@ -26,6 +26,22 @@ class WorksheetTemplate(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class WorksheetBatch(SQLModel, table=True):
+    """One personalized generation run (e.g. "Grade3-wk12"): re-running a batch only adds sheets for
+    students who don't have one yet. Homework sheets are composed per student, at the student's own
+    level; an OMR batch shares its question count and answer key, kept in params."""
+
+    __tablename__ = "worksheet_batches"
+
+    batch_id: int | None = Field(default=None, primary_key=True)
+    project_code: str = Field(foreign_key="projects.project_code", index=True)
+    name: str
+    worksheet_type: str
+    language: str | None = None
+    params: dict = Field(default_factory=dict, sa_column=Column(JSONB, nullable=False))
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class Worksheet(SQLModel, table=True):
     __tablename__ = "worksheets"
     __table_args__ = (
@@ -33,6 +49,9 @@ class Worksheet(SQLModel, table=True):
             "worksheet_category in ('practice','homework','test','omr')",
             name="ck_worksheets_category",
         ),
+        # One personalized worksheet per student per batch (NULLs, i.e. every legacy shared sheet,
+        # never collide). Makes re-running a batch idempotent instead of minting a second copy.
+        UniqueConstraint("student_id", "batch_id", name="uq_worksheets_student_batch"),
     )
 
     worksheet_id: int | None = Field(default=None, primary_key=True)
@@ -46,6 +65,10 @@ class Worksheet(SQLModel, table=True):
     total_question_count: int | None = None
     worksheet_metadata: dict = Field(default_factory=dict, sa_column=Column(JSONB, nullable=False))
     template_id: int | None = Field(default=None, foreign_key="worksheet_templates.id")
+    # Set only for personalized worksheets, printed for exactly one student: a scan of the sheet
+    # identifies the student from its worksheet_id, with no handwritten roll number.
+    student_id: str | None = Field(default=None, foreign_key="students.student_id", index=True)
+    batch_id: int | None = Field(default=None, foreign_key="worksheet_batches.batch_id", index=True)
     worksheet_json: dict | None = Field(default=None, sa_column=Column(JSONB))
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)

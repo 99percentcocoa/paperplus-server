@@ -12,12 +12,14 @@ import httpx
 
 from app.core.config import settings
 from app.domain.errors import VisionClientError
-from shared.contracts import ProcessingResult, ProcessRequest
+from shared.contracts import IdentifyRequest, IdentifyResult, ProcessingResult, ProcessRequest
 
 logger = logging.getLogger(__name__)
 
 
 class VisionClient(Protocol):
+    def identify(self, image_path: str, correlation_id: str, skip_corner_tags: bool = False) -> IdentifyResult: ...
+
     def process(self, image_path: str, correlation_id: str, template_hint: str | None = None, skip_corner_tags: bool = False,
         roll_number: str | None = None, question_paper_code: str | None = None,
     ) -> ProcessingResult: ...
@@ -31,25 +33,34 @@ class HTTPVisionClient:
         self._shared_secret = shared_secret or settings.vision_service_shared_secret
         self._timeout = timeout
 
+    def identify(self, image_path: str, correlation_id: str, skip_corner_tags: bool = False) -> IdentifyResult:
+        """Which worksheet is in this photo? Cheap (no OCR or bubble inference), so api-service can
+        look the worksheet's template up in its DB before the full /process call."""
+        request = IdentifyRequest(
+            correlation_id=correlation_id, image_b64=_read_image_b64(image_path), skip_corner_tags=skip_corner_tags
+        )
+        return IdentifyResult.model_validate(self._post("/identify", request.model_dump()))
+
     def process(self, image_path: str, correlation_id: str, template_hint: str | None = None, skip_corner_tags: bool = False,
         roll_number: str | None = None, question_paper_code: str | None = None,
     ) -> ProcessingResult:
         """image_path is a file on *this* service's disk (the stored upload). vision-service never
         sees a path: the photo travels as base64 and the dewarped page comes back the same way, then
         gets stored locally and exposed as result.dewarped_image_path."""
-        try:
-            image_b64 = base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
-        except OSError as exc:
-            raise VisionClientError(f"could not read upload for vision-service: {type(exc).__name__}") from exc
+        image_b64 = _read_image_b64(image_path)
 
         request = ProcessRequest(
             correlation_id=correlation_id, image_b64=image_b64, template_hint=template_hint,
             skip_corner_tags=skip_corner_tags, roll_number=roll_number, question_paper_code=question_paper_code,
         )
+        payload = self._post("/process", request.model_dump())
+        return _store_dewarped_image(ProcessingResult.model_validate(payload), correlation_id)
+
+    def _post(self, endpoint: str, body: dict) -> dict:
         try:
             response = httpx.post(
-                f"{self._base_url}/process",
-                json=request.model_dump(),
+                f"{self._base_url}{endpoint}",
+                json=body,
                 headers={"x-service-secret": self._shared_secret},
                 timeout=self._timeout,
             )
@@ -60,8 +71,14 @@ class HTTPVisionClient:
             ) from exc
         except httpx.HTTPError as exc:
             raise VisionClientError(f"vision-service call failed: {exc}") from exc
+        return response.json()
 
-        return _store_dewarped_image(ProcessingResult.model_validate(response.json()), correlation_id)
+
+def _read_image_b64(image_path: str) -> str:
+    try:
+        return base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
+    except OSError as exc:
+        raise VisionClientError(f"could not read upload for vision-service: {type(exc).__name__}") from exc
 
 
 def _error_detail(response: httpx.Response) -> str:

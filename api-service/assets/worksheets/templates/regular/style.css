@@ -315,3 +315,27 @@ which we don't want for row markers */
   display: block;
   margin: 2px auto 2px auto; /* top & bottom small margin only, centered horizontally */
 }
+
+
+/* printed (personalized) student details: a long value is cut with an ellipsis, never reflowed */
+.fill {
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  border-bottom: 1px solid black;
+  min-width: 10mm;
+}
+
+.student-line {
+  white-space: nowrap;
+}
+
+.fill-name {
+  max-width: 62mm;
+}
+
+.fill-school {
+  max-width: 110mm;
+}

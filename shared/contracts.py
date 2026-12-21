@@ -1,7 +1,9 @@
 """Pydantic contracts shared between api-service and vision-service's /process endpoint.
 
-vision-service infers the worksheet template itself from the scanned row tags (it has no DB
-access), so callers only pass an optional `template_hint` override rather than a full spec.
+vision-service can only guess the worksheet template from the scanned row tags (it has no DB
+access), and several templates can share a row count. api-service therefore calls /identify first
+(worksheet id only), looks the worksheet's template up in its DB, and passes it to /process as
+`template_hint`. Without a hint, vision-service falls back to its guess.
 
 vision-service is fully stateless: the photo goes in as base64 bytes and the dewarped page comes
 back as base64 bytes, so the two services never need to share a filesystem.
@@ -21,6 +23,23 @@ class ProcessRequest(BaseModel):
     # is skipped and the value is used as-is.
     roll_number: str | None = None
     question_paper_code: str | None = None
+
+
+class IdentifyRequest(BaseModel):
+    """Cheap first pass before /process: which worksheet (and page) is in this photo?"""
+
+    correlation_id: str
+    image_b64: str
+    skip_corner_tags: bool = False
+
+
+class IdentifyResult(BaseModel):
+    worksheet_id: int | None
+    page_no: int | None
+    first_question_index: int | None
+    # vision-service's own guess from the row-tag format. api-service should prefer the template
+    # recorded for the worksheet in its DB, and pass that back to /process as `template_hint`.
+    template_name: str
 
 
 class QuestionMark(BaseModel):

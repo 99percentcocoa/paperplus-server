@@ -30,16 +30,24 @@ def client():
 
 @pytest.mark.parametrize("entry", MANIFEST, ids=[e["file"] for e in MANIFEST])
 def test_generated_sheet_scans_back(client: TestClient, entry: dict):
+    image_b64 = base64.b64encode((GENERATED_DIR / entry["file"]).read_bytes()).decode("ascii")
+    personalized = "owner" in entry
+    # A personalized sheet has the same row count as its base template, so the template comes from
+    # api-service's DB (via /identify) as a hint -- here, the manifest plays that role.
     response = client.post(
         "/process",
         json={
             "correlation_id": f"generated-{entry['file']}",
-            "image_b64": base64.b64encode((GENERATED_DIR / entry["file"]).read_bytes()).decode("ascii"),
+            "image_b64": image_b64,
+            "template_hint": entry["template_name"] if personalized else None,
         },
         headers={"x-service-secret": settings.shared_secret},
     )
     assert response.status_code == 200, response.text
     result = response.json()
+    if personalized:
+        # No handwritten fields printed: nothing to read, and OCR must not invent a student.
+        assert result["roll_number"] is None and result["question_paper_code"] == ""
 
     assert result["worksheet_id"] == entry["worksheet_id"]
     assert result["page_no"] == entry["page_no"]
@@ -50,3 +58,22 @@ def test_generated_sheet_scans_back(client: TestClient, entry: dict):
     assert sorted(m["question_index"] for m in result["question_marks"]) == expected_indices
     marked = {m["question_index"]: m["marked_option"] for m in result["question_marks"] if m["marked_option"]}
     assert not marked, f"blank sheet read as marked: {marked}"
+
+
+@pytest.mark.parametrize("entry", MANIFEST, ids=[e["file"] for e in MANIFEST])
+def test_identify_reads_the_worksheet_id_of_every_generated_sheet(client: TestClient, entry: dict):
+    response = client.post(
+        "/identify",
+        json={
+            "correlation_id": f"identify-{entry['file']}",
+            "image_b64": base64.b64encode((GENERATED_DIR / entry["file"]).read_bytes()).decode("ascii"),
+        },
+        headers={"x-service-secret": settings.shared_secret},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["worksheet_id"], body["page_no"], body["first_question_index"]) == (
+        entry["worksheet_id"], entry["page_no"], entry["first_question_index"],
+    )
+    # vision-service alone can only name the base template; the personalized variant is api-service's call.
+    assert body["template_name"] == entry["template_name"].removesuffix("_personalized")

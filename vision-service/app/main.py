@@ -15,8 +15,8 @@ from app.core.config import settings
 from app.vision.bubble_inference import BubbleClassifier
 from app.vision.errors import CornerTagDetectionError, RowTagDetectionError
 from app.vision.ocr import PaddleOCRProvider
-from app.vision.pipeline import process_scan
-from shared.contracts import ProcessingResult, ProcessRequest, QuestionMark
+from app.vision.pipeline import identify_scan, process_scan
+from shared.contracts import IdentifyRequest, IdentifyResult, ProcessingResult, ProcessRequest, QuestionMark
 from shared.logging_config import configure_logging, correlation_id_var
 
 configure_logging("vision-service")
@@ -44,6 +44,38 @@ def _require_shared_secret(x_service_secret: str | None) -> None:
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+@app.post("/identify", response_model=IdentifyResult)
+def identify(request: IdentifyRequest, x_service_secret: str | None = Header(default=None)) -> IdentifyResult:
+    """Dewarp and read the row tags only -- no OCR, no bubble inference."""
+    correlation_id_var.set(request.correlation_id)
+    _require_shared_secret(x_service_secret)
+
+    image_array = _decode_image(request.image_b64)
+    if image_array is None:
+        logger.error("Request image_b64 is not a decodable image")
+        raise HTTPException(status_code=400, detail="image_b64 is not a decodable image")
+
+    try:
+        result = identify_scan(
+            image_array,
+            target_width=settings.target_width,
+            target_height=settings.target_height,
+            skip_corner_tags=request.skip_corner_tags,
+        )
+    except (CornerTagDetectionError, RowTagDetectionError, ValueError) as exc:
+        # ValueError: the row tags decoded to a count that matches no known packet format.
+        logger.warning("Scan identification failed: %s", exc)
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    logger.info("Scan identified: worksheet_id=%s page_no=%s", result.worksheet_id, result.page_no)
+    return IdentifyResult(
+        worksheet_id=result.worksheet_id,
+        page_no=result.page_no,
+        first_question_index=result.first_question_index,
+        template_name=result.template_name,
+    )
 
 
 @app.post("/process", response_model=ProcessingResult)

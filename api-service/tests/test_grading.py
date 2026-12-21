@@ -24,3 +24,20 @@ def test_grade_marks_missing_answer_key_entry_is_incorrect():
     payload, score = grade_marks([QuestionMark(question_index=5, marked_option="A", confidence=0.9)], {})
     assert score == 0
     assert payload[0]["is_correct"] is False
+
+
+def test_grade_marks_disregards_marks_past_the_last_keyed_question():
+    """An OMR sheet prints a full grid of bubbles but its key may be shorter: marks past the key
+    aren't graded, counted or returned."""
+    marks = [QuestionMark(question_index=i, marked_option="A", confidence=0.9) for i in (1, 2, 3, 4)]
+
+    answers, score = grade_marks(marks, {1: "A", 2: "B"})
+
+    assert [a["question_index"] for a in answers] == [1, 2]
+    assert score == 1
+
+
+def test_grade_marks_still_counts_an_unkeyed_question_inside_the_key_as_wrong():
+    marks = [QuestionMark(question_index=i, marked_option="A", confidence=0.9) for i in (1, 2, 3)]
+    answers, score = grade_marks(marks, {1: "A", 3: "A"})  # question 2 has no key
+    assert [(a["question_index"], a["is_correct"]) for a in answers] == [(1, True), (2, False), (3, True)]

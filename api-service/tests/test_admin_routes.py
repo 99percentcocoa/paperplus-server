@@ -15,7 +15,7 @@ from app.models.core import utcnow
 from app.routes.admin import get_vision_client
 from shared.contracts import ProcessingResult, QuestionMark
 from tests.conftest import ENV_SCHOOL_CODE, ENV_STUDENT_ID
-from tests.fakes import FakeVisionClient
+from tests.fakes import FakeVisionClient, NoIdentifyMixin
 
 MARKS = {1: "A", 2: "B", 3: "A", 4: None}  # correct answer is A everywhere -> score 2
 
@@ -326,7 +326,7 @@ def test_retry_passes_admin_entered_fields_to_vision_and_skips_corner_tags(scan_
         roll_number=ENV_STUDENT_ID, roll_number_confidence=None, question_paper_code="D", question_marks=[],
     )
 
-    class RecordingVisionClient:
+    class RecordingVisionClient(NoIdentifyMixin):
         def process(self, image_path, correlation_id, template_hint=None, skip_corner_tags=False,
                     roll_number=None, question_paper_code=None):
             seen.update(skip_corner_tags=skip_corner_tags, roll_number=roll_number, question_paper_code=question_paper_code)

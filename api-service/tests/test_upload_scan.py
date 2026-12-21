@@ -14,7 +14,7 @@ from app.models import Scan, ScanReview, Student
 from app.routes.admin import get_vision_client
 from shared.contracts import ProcessingResult, QuestionMark
 from tests.conftest import ENV_FROM_NUMBER, ENV_STUDENT_ID
-from tests.fakes import FailingFakeVisionClient
+from tests.fakes import FailingFakeVisionClient, NoIdentifyMixin
 
 NAV_STUDENT_ID = "9993"
 PP = "/api/admin/projects/paperplus/scans"
@@ -27,7 +27,7 @@ def _jpeg() -> bytes:
     return buffer.getvalue()
 
 
-class RecordingVisionClient:
+class RecordingVisionClient(NoIdentifyMixin):
     """Returns a graded-looking result for whatever roll number it's told (or `detected_roll`),
     and remembers the overrides it was called with."""
 

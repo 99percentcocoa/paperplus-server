@@ -1,3 +1,5 @@
+import pytest
+
 from app.vision.templates import (
     get_handwritten_field_roi,
     get_question_rois_for_template,
@@ -54,3 +56,12 @@ def test_get_roi_coordinates_offsets_from_anchor():
     first, second = rois
     assert (first.x1, first.y1, first.x2, first.y2) == (185, 160, 670, 250)
     assert (second.x1, second.y1, second.x2, second.y2) == (720, 160, 1205, 250)
+
+
+@pytest.mark.parametrize("personalized,base", [("regular_personalized", "regular"), ("basic_omr_personalized", "basic_omr")])
+def test_personalized_templates_share_the_base_geometry_but_have_no_handwritten_fields(personalized, base):
+    assert get_question_rois_for_template(personalized) == get_question_rois_for_template(base)
+    assert get_template_row_tag_count(personalized) == get_template_row_tag_count(base)
+    assert get_handwritten_field_roi(personalized, "roll_number") is None
+    assert get_handwritten_field_roi(personalized, "question_paper_code") is None
+    assert infer_template_name_from_row_metadata({"format": "legacy"}, personalized) == personalized

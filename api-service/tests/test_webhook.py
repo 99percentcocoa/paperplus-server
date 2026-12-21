@@ -22,7 +22,7 @@ from app.main import app
 from app.models import ScanReview
 from app.routes.webhook import get_comm_client, get_vision_client
 from shared.contracts import ProcessingResult
-from tests.fakes import FakeCommunicationClient, FakeVisionClient
+from tests.fakes import FakeCommunicationClient, FakeVisionClient, NoIdentifyMixin
 
 UNREGISTERED_STUDENT_RESULT = ProcessingResult(
     worksheet_id=1,
@@ -158,7 +158,7 @@ def test_webhook_continues_batch_after_one_message_raises_unhandled_error(sessio
     # survives even a bug handle_incoming_image doesn't itself catch.
     call_count = {"n": 0}
 
-    class SequencedVisionClient:
+    class SequencedVisionClient(NoIdentifyMixin):
         def process(self, image_path, correlation_id, template_hint=None, skip_corner_tags=False,
                     roll_number=None, question_paper_code=None):
             call_count["n"] += 1

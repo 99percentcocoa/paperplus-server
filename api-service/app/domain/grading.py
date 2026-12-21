@@ -72,11 +72,17 @@ def resolve_answer_key(session: Session, worksheet_id: int, question_paper_code:
 
 
 def grade_marks(question_marks: list[QuestionMark], answer_key: dict[int, str]) -> tuple[list[dict], int]:
-    """Returns (answers_payload, score) — one dict per question, plus total correct count."""
+    """Returns (answers_payload, score) — one dict per question, plus total correct count.
+
+    Marks past the last question in the answer key are disregarded: an OMR sheet is printed with a
+    full grid of bubbles, but its answer key (and so the assessment) may be shorter."""
     answers_payload = []
     score = 0
+    last_question = max(answer_key, default=None)
 
     for mark in question_marks:
+        if last_question is not None and mark.question_index > last_question:
+            continue
         correct_label = answer_key.get(mark.question_index)
         is_correct = bool(correct_label) and mark.marked_option == correct_label
         if is_correct:

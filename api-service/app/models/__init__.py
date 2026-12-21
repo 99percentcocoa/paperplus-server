@@ -9,6 +9,7 @@ from app.models.worksheet import (
     QuestionOption,
     QuestionPaperVariant,
     Worksheet,
+    WorksheetBatch,
     WorksheetPage,
     WorksheetTemplate,
 )
@@ -34,6 +35,7 @@ __all__ = [
     "QuestionOption",
     "QuestionPaperVariant",
     "Worksheet",
+    "WorksheetBatch",
     "WorksheetPage",
     "WorksheetTemplate",
 ]

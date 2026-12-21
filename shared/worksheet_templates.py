@@ -11,4 +11,13 @@ doesn't reliably expose today (its `num_questions` field is stale/unused for bas
 QUESTIONS_PER_PAGE: dict[str, int] = {
     "regular": 20,
     "basic_omr": 39,
+    # Personalized variants (printed for one student, no handwritten fields) keep their base
+    # template's page layout.
+    "regular_personalized": 20,
+    "basic_omr_personalized": 39,
+}
+
+PERSONALIZED_TEMPLATE: dict[str, str] = {
+    "regular": "regular_personalized",
+    "basic_omr": "basic_omr_personalized",
 }

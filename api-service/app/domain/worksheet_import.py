@@ -387,3 +387,36 @@ def upsert_student(
     session.add(student)
     session.flush()
     return student
+
+
+def set_worksheet_answer_key(
+    session: Session, worksheet_id: int, correct_labels: list[str], allow_shorter: bool = False
+) -> int:
+    """Canonical answer key for one worksheet: correct_labels[i] is the correct option of the
+    question at index i+1. For personalized OMR sheets, which print no question paper code and so
+    can't use a code-level key -- the key lives on the worksheet's own question_options, exactly as
+    for a homework/practice sheet. A key shorter than the sheet is refused unless allow_shorter.
+    Returns the number of questions in the sheet; commits nothing."""
+    labels = [label.strip().upper() for label in correct_labels]
+    bad = sorted({label for label in labels if label not in {"A", "B", "C", "D"}})
+    if bad:
+        raise ValueError(f"Answer key labels must be A-D, got {bad}")
+    questions = session.exec(select(Question).where(Question.worksheet_id == worksheet_id).order_by(Question.index)).all()
+    if len(labels) > len(questions) or (len(labels) < len(questions) and not allow_shorter):
+        raise ValueError(
+            f"Worksheet {worksheet_id} has {len(questions)} question(s) but the answer key has {len(labels)}."
+        )
+    for question, label in zip(questions, labels):
+        options = session.exec(select(QuestionOption).where(QuestionOption.question_id == question.question_id)).all()
+        if not any(option.option_label == label for option in options):
+            raise ValueError(f"Question {question.index} of worksheet {worksheet_id} has no option {label!r}.")
+        for option in options:
+            option.is_correct = option.option_label == label
+            session.add(option)
+    # allow_shorter: the questions past the key's end are unkeyed, as if generated with a short key.
+    for question in questions[len(labels):]:
+        for option in session.exec(select(QuestionOption).where(QuestionOption.question_id == question.question_id)).all():
+            option.is_correct = False
+            session.add(option)
+    session.flush()
+    return len(questions)

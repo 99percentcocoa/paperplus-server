@@ -79,3 +79,34 @@ def test_process_is_stateless_and_returns_the_dewarped_page(monkeypatch):
 
     files_after = sorted(old_artifact_dir.rglob("*")) if old_artifact_dir.exists() else []
     assert files_after == files_before
+
+
+def test_identify_requires_shared_secret():
+    with TestClient(app) as client:
+        response = client.post("/identify", json={"correlation_id": "abc", "image_b64": _b64(b"x")})
+        assert response.status_code == 401
+
+
+def test_identify_rejects_input_that_is_not_an_image():
+    with TestClient(app) as client:
+        response = client.post("/identify", json={"correlation_id": "abc", "image_b64": ""}, headers=HEADERS)
+        assert response.status_code == 400
+
+
+def test_identify_returns_the_worksheet_id_without_running_ocr_or_bubbles(monkeypatch):
+    from app.vision import pipeline
+
+    def no_inference(*args, **kwargs):
+        raise AssertionError("/identify must not run OCR or bubble inference")
+
+    monkeypatch.setattr(pipeline, "detect_bubble_marks", no_inference)
+    monkeypatch.setattr(pipeline, "predict_ocr", no_inference)
+    photo = (FIXTURES_DIR / "0151_1.jpeg").read_bytes()
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/identify", json={"correlation_id": "abc", "image_b64": _b64(photo)}, headers=HEADERS
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"worksheet_id": 3491, "page_no": 1, "first_question_index": 1, "template_name": "regular"}

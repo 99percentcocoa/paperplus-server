@@ -11,6 +11,7 @@ Devanagari numerals in the questions but the same printed instructions (the old 
 files were never selected by any code path, so they weren't copied).
 """
 
+import html
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,9 +25,28 @@ for _noisy in ("fontTools", "weasyprint"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 ASSETS_DIR = Path(__file__).resolve().parents[2] / "assets" / "worksheets"
-TEMPLATE_NAMES = ("regular", "basic_omr")
+TEMPLATE_NAMES = ("regular", "basic_omr", "regular_personalized", "basic_omr_personalized")
+PERSONALIZED_SUFFIX = "_personalized"
 REGULAR_QUESTION_COUNT = 20
 CORNER_TAG_IDS = (0, 1, 2, 3)
+
+
+@dataclass(frozen=True)
+class SheetOwner:
+    """Who a personalized worksheet is printed for. Read from the DB at render time and never
+    stored in worksheet_json, so a reprint shows the student's current name and school."""
+
+    name: str
+    school: str = ""
+
+
+def base_template_name(template_name: str) -> str:
+    """'regular_personalized' -> 'regular' (same question layout, different header and footer)."""
+    return template_name.removesuffix(PERSONALIZED_SUFFIX)
+
+
+def is_personalized(template_name: str) -> bool:
+    return template_name.endswith(PERSONALIZED_SUFFIX)
 
 
 @dataclass(frozen=True)
@@ -120,13 +140,21 @@ def basic_omr_questions_html(worksheet_id: int, page: PageSpec) -> str:
     return rows_html
 
 
-def render_page_html(worksheet_id: int, worksheet_json: dict, template_name: str, page: PageSpec) -> str:
-    """Fill a template family's HTML for one printed page."""
+def render_page_html(
+    worksheet_id: int, worksheet_json: dict, template_name: str, page: PageSpec, owner: SheetOwner | None = None
+) -> str:
+    """Fill a template family's HTML for one printed page. Personalized templates require `owner`
+    (their name and school are printed in the header); the others ignore it."""
     if template_name not in TEMPLATE_NAMES:
         raise ValueError(f"Unsupported template name: {template_name!r}; expected one of {TEMPLATE_NAMES}")
+    personalized = is_personalized(template_name)
+    if personalized and owner is None:
+        raise ValueError(f"Template {template_name!r} is printed for one student; pass the sheet owner.")
 
-    template_html = (ASSETS_DIR / "templates" / template_name / "template_en.html").read_text(encoding="utf-8")
-    if template_name == "basic_omr":
+    family = base_template_name(template_name)
+    template_file = "template_personalized_en.html" if personalized else "template_en.html"
+    template_html = (ASSETS_DIR / "templates" / family / template_file).read_text(encoding="utf-8")
+    if family == "basic_omr":
         questions_html = basic_omr_questions_html(worksheet_id, page)
     else:
         questions_html = regular_questions_html(worksheet_id, worksheet_json.get("questions") or [])
@@ -141,6 +169,8 @@ def render_page_html(worksheet_id: int, worksheet_json: dict, template_name: str
         .replace("{{assessment_code}}", str(worksheet_json.get("assessment_code", "")))
         .replace("{{roll_number}}", str(worksheet_json.get("roll_number", "")))
         .replace("{{question_count}}", str(page.question_count))
+        .replace("{{student_name}}", html.escape(owner.name) if owner else "")
+        .replace("{{school_name}}", html.escape(owner.school) if owner else "")
     )
 
 
@@ -164,7 +194,8 @@ def page_specs(template_name: str, total_question_count: int, worksheet_pages: l
 
 
 def render_worksheet_pdfs(
-    worksheet_id: int, worksheet_json: dict, template_name: str, pages: list[PageSpec]
+    worksheet_id: int, worksheet_json: dict, template_name: str, pages: list[PageSpec],
+    owner: SheetOwner | None = None,
 ) -> list[bytes]:
     """One PDF per printed page, in page order."""
     pdfs = []
@@ -174,5 +205,5 @@ def render_worksheet_pdfs(
             worksheet_id, template_name, page.page_no, page.first_question_index,
             page.first_question_index + page.question_count - 1,
         )
-        pdfs.append(html_to_pdf(render_page_html(worksheet_id, worksheet_json, template_name, page)))
+        pdfs.append(html_to_pdf(render_page_html(worksheet_id, worksheet_json, template_name, page, owner)))
     return pdfs
