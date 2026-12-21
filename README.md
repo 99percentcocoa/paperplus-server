@@ -45,8 +45,8 @@ api-service/      FastAPI app, models, migrations (alembic/), scripts/, tests/
 vision-service/   FastAPI app, models/ (TFLite), tests/ (incl. real-scan accuracy suite)
 shared/           code imported by both services
 infra/            docker-compose.yml, nginx.conf, .env.example
-docs/             ADMIN_HOWTO.md (day-to-day tasks), PROGRESS.md (history/decisions),
-                  PHASE9_GENERATION.md (worksheet generation)
+docs/             ADMIN_HOWTO.md (day-to-day tasks), developer/ (how the code works and how to
+                  change it), PROGRESS.md (history/decisions), PHASE9_GENERATION.md (worksheet generation)
 ```
 
 ## Run it with Docker
