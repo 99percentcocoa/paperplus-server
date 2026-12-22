@@ -15,7 +15,8 @@ day-to-day *operation* (adding students, generating sheets, uploading scans) rea
 | Work inside api-service | [api-service.md](api-service.md) |
 | Work inside vision-service | [vision-service.md](vision-service.md) |
 | Change the contract between them, or the row tags | [shared.md](shared.md) |
-| Set up, test, migrate, deploy, or add a feature | [development.md](development.md) |
+| Set up, test, migrate, or add a feature | [development.md](development.md) |
+| Run or deploy with Docker, back up, troubleshoot | [docker.md](docker.md) |
 
 ## The system in one paragraph
 

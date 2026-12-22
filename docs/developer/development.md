@@ -168,20 +168,18 @@ speaker review any new Marathi text before it goes to facilitators.
 
 ## Deployment
 
-`infra/docker-compose.yml` runs `postgres`, `api-service`, `vision-service` and `nginx`; a prod
-compose file exists on the server only (git-ignored). Config is `infra/.env` (copy
-`.env.example`). Notable settings: set the two shared-secret variables to the same value, set
-`LOCAL_MODE=false` and Exotel credentials for real WhatsApp, and set `PUBLIC_BASE_URL` to the
-public address, since Exotel fetches checked images from it.
+Full Docker instructions (running the stack, configuration, scripts in containers, backups,
+production and troubleshooting) are in [docker.md](docker.md). The short version:
 
 ```bash
 cd infra
+cp .env.example .env     # same secret in both SHARED_SECRET variables; LOCAL_MODE=true until Exotel is set up
 docker compose up -d --build
 docker compose run --rm api-service alembic upgrade head
 docker compose run --rm api-service python scripts/seed_skills.py   # first time only
 ```
 
-Checklist for a release:
+Release checklist:
 
 1. Deploy **vision-service before api-service** if the contract changed (and always when api-service
    calls an endpoint the old vision-service lacks).
