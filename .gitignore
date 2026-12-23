@@ -24,6 +24,7 @@ docker-compose.prod.yml
 # Database dumps from infra/sync-prod-to-dev.sh (real student data)
 sync-prod-to-dev.sh
 db_snapshots/
+infra/print/
 
 # Runtime storage (STORAGE_ROOT) and local dev storage
 files/
